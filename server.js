@@ -21,6 +21,8 @@ import { FITUR, KELAS } from './data/muat.js';
 const __filename = fileURLToPath(import.meta.url);
 const DIR_DIST = join(dirname(__filename), '..', 'web', 'dist');
 export const PORT = Number(process.env.PORT) || 3000;
+// 0.0.0.0 supaya bisa dihubungi dari luar kontainer (Railway). Di laptop tetap bisa dibuka lewat localhost.
+export const HOST = process.env.HOST || '0.0.0.0';
 
 // Batas Playground (PRD_REVISI_ID3 bagian 3.3).
 export const BATAS_PLAYGROUND = { baris: [2, 40], maksKedalaman: [1, 4], minSampel: [1, 20] };
@@ -152,7 +154,8 @@ export const DAFTAR_ENDPOINT = [
   { metode: 'GET', path: '/api/langkah/id3?simpul=…&pohon=…&data=asli|mini atau ?kasus=…', isi: 'langkah perhitungan (rumus, substitusi, hasil)' },
 ];
 
-export function buatApp() {
+// sajikanWeb: false untuk deploy API saja (Railway), karena frontend ada di Vercel.
+export function buatApp({ sajikanWeb = existsSync(DIR_DIST) } = {}) {
   const app = express();
   app.disable('x-powered-by');
   if (process.env.NODE_ENV !== 'production') app.use(cors());
@@ -160,6 +163,8 @@ export function buatApp() {
 
   const api = express.Router();
   api.get('/', (req, res) => res.json({ nama: 'FIFA ARENA API · ID3', endpoint: DAFTAR_ENDPOINT }));
+  // Cek kesehatan untuk Railway (healthcheckPath). Sengaja tidak masuk DAFTAR_ENDPOINT karena bukan bagian materi ID3.
+  api.get('/sehat', (req, res) => res.json({ ok: true }));
   api.get('/ringkasan', (req, res) => res.json(ringkasan()));
   api.get('/data', (req, res) => res.json(analisisData()));
   api.get('/kasus', (req, res) => res.json(sekali('kasus', () => ({ jumlah: daftarKasus().length, kasus: daftarKasus() }))));
@@ -197,7 +202,7 @@ export function buatApp() {
   app.use('/api', api);
 
   // Mode produksi: sajikan hasil build React, dan arahkan rute SPA ke index.html.
-  if (existsSync(DIR_DIST)) {
+  if (sajikanWeb) {
     app.use(express.static(DIR_DIST));
     app.use((req, res, next) => {
       if (req.method !== 'GET' || !req.accepts('html')) return next();
@@ -220,11 +225,17 @@ export function buatApp() {
 }
 
 // Hanya mendengarkan port bila file ini dijalankan langsung (bukan saat di-import tes).
+// `node server/server.js --api-saja` (npm run start:api) tidak menyajikan web/dist.
 if (process.argv[1] && resolve(process.argv[1]) === __filename) {
-  const server = buatApp().listen(PORT, () => {
-    console.log(`FIFA ARENA API (ID3) jalan di http://localhost:${PORT}/api`);
-    if (existsSync(DIR_DIST)) console.log(`Dashboard: http://localhost:${PORT}`);
+  const sajikanWeb = !process.argv.includes('--api-saja') && existsSync(DIR_DIST);
+  const server = buatApp({ sajikanWeb }).listen(PORT, HOST, () => {
+    console.log(`FIFA ARENA API (ID3) jalan di http://localhost:${PORT}/api (host ${HOST})`);
+    if (sajikanWeb) console.log(`Dashboard: http://localhost:${PORT}`);
   });
+  // Railway mengirim SIGTERM saat redeploy: tutup server dengan rapi.
+  for (const sinyal of ['SIGTERM', 'SIGINT']) {
+    process.once(sinyal, () => server.close(() => process.exit(0)));
+  }
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
       console.error(`Port ${PORT} sudah dipakai. Tutup proses lain atau jalankan: PORT=3001 npm start`);

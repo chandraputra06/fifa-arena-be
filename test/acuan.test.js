@@ -2,11 +2,11 @@
 //   - verifikasi/acuan.json     → bagian ID3 dan pembagian data (acuan lama, tetap berlaku)
 //   - verifikasi/id3_dalam.json → gain level 2, evaluasi per aturan, kurva kedalaman, telusur, galat
 //   - verifikasi/id3_mini.json  → contoh mini 12 baris
-// Jalankan: npm test (dari root proyek).
+// Jalankan: npm test (dari root proyek). Di repo server sendirian (tanpa verifikasi/), blok acuan dilewati.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +21,12 @@ import {
 import { analisisMini, BARIS_MINI, barisLatihMini } from '../id3/mini.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const baca = (nama) => JSON.parse(readFileSync(join(__dirname, '..', '..', 'verifikasi', nama), 'utf8'));
+const DIR_ACUAN = join(__dirname, '..', '..', 'verifikasi');
+const ADA_ACUAN = existsSync(DIR_ACUAN);
+const LEWATI = ADA_ACUAN ? false : 'verifikasi/ hanya ada di monorepo; jalankan npm test dari root monorepo';
+const baca = (nama) => (ADA_ACUAN ? JSON.parse(readFileSync(join(DIR_ACUAN, nama), 'utf8')) : null);
+// Blok yang memakai file acuan: dilewati bila verifikasi/ tidak ada.
+const describeAcuan = (nama, fn) => describe(nama, { skip: LEWATI }, fn);
 const acuan = baca('acuan.json');
 const dalam = baca('id3_dalam.json');
 const mini = baca('id3_mini.json');
@@ -56,7 +61,7 @@ function cocokRinciGain(rg, ac, label) {
 }
 
 // ---------------------------------------------------------------- R1: acuan lama
-describe('Data · muat & pembagian (acuan.json)', () => {
+describeAcuan('Data · muat & pembagian (acuan.json)', () => {
   test('1.088 baris peserta dari 544 match', () => {
     assert.equal(tabelMatch().length, 1088);
     assert.equal(new Set(tabelMatch().map((b) => b.kode_match)).size, 544);
@@ -72,7 +77,7 @@ describe('Data · muat & pembagian (acuan.json)', () => {
   });
 });
 
-describe('ID3 · acuan lama (acuan.json)', () => {
+describeAcuan('ID3 · acuan lama (acuan.json)', () => {
   const hasil = analisisId3();
 
   test('entropy akar', () => dekat(hasil.entropyAkar, acuan.id3_entropy_akar, 'entropy akar'));
@@ -112,7 +117,7 @@ describe('ID3 · acuan lama (acuan.json)', () => {
 });
 
 // ---------------------------------------------------------------- R2: id3_dalam.json
-describe('ID3 · gain level 2 (id3_dalam.json → level2)', () => {
+describeAcuan('ID3 · gain level 2 (id3_dalam.json → level2)', () => {
   const hasil = analisisId3();
   for (const [nilai, ac] of Object.entries(dalam.level2)) {
     test(`cabang tepat_sasaran = ${nilai}`, () => {
@@ -129,7 +134,7 @@ describe('ID3 · gain level 2 (id3_dalam.json → level2)', () => {
   }
 });
 
-describe('ID3 · evaluasi per aturan (id3_dalam.json → aturan)', () => {
+describeAcuan('ID3 · evaluasi per aturan (id3_dalam.json → aturan)', () => {
   const ev = analisisId3().evaluasiAturan;
   test('9 aturan dengan urutan, kelas, latih, dan uji yang sama', () => {
     assert.equal(ev.length, dalam.aturan.length);
@@ -153,7 +158,7 @@ describe('ID3 · evaluasi per aturan (id3_dalam.json → aturan)', () => {
   });
 });
 
-describe('ID3 · kurva kedalaman (id3_dalam.json → kurva_kedalaman)', () => {
+describeAcuan('ID3 · kurva kedalaman (id3_dalam.json → kurva_kedalaman)', () => {
   const kurva = analisisKedalaman().kurva;
   test('6 skenario: simpul, daun, akurasi latih & uji', () => {
     assert.equal(kurva.length, dalam.kurva_kedalaman.length);
@@ -182,7 +187,7 @@ describe('ID3 · kurva kedalaman (id3_dalam.json → kurva_kedalaman)', () => {
   });
 });
 
-describe('ID3 · telusur & galat (id3_dalam.json → telusur, uji_hasil_asli_pada_FP/FN)', () => {
+describeAcuan('ID3 · telusur & galat (id3_dalam.json → telusur, uji_hasil_asli_pada_FP/FN)', () => {
   for (const [kelompok, daftar] of Object.entries(dalam.telusur)) {
     for (const ac of daftar) {
       test(`${kelompok}: ${ac.kode} pemain #${ac.id}`, () => {
@@ -228,7 +233,7 @@ describe('ID3 · telusur & galat (id3_dalam.json → telusur, uji_hasil_asli_pad
 });
 
 // ---------------------------------------------------------------- R2: id3_mini.json
-describe('Contoh mini (id3_mini.json)', () => {
+describeAcuan('Contoh mini (id3_mini.json)', () => {
   const m = analisisMini();
 
   test('12 baris sama dengan acuan dan sama dengan data asli', () => {

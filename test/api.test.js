@@ -283,3 +283,24 @@ test('GET /api/id3/mini: kurva H(p) 0 → 1 → 0', async () => {
   assert.equal(k[100].H, 0);
   dekat(k[25].H, 0.8113, 'H(0,25)'); // sama dengan H cabang LEBIH (240/80) di data asli
 });
+
+test('GET /api/sehat → { ok: true } untuk healthcheck Railway', async () => {
+  const r = await ambil('/api/sehat');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true });
+});
+
+test('buatApp({ sajikanWeb: false }): hanya API, tanpa web/dist', async () => {
+  const s = buatApp({ sajikanWeb: false }).listen(0);
+  await new Promise((ok) => s.once('listening', ok));
+  try {
+    const url = `http://127.0.0.1:${s.address().port}`;
+    const sehat = await fetch(`${url}/api/sehat`);
+    assert.equal(sehat.status, 200);
+    const akar = await fetch(`${url}/`, { headers: { accept: 'text/html' } });
+    assert.equal(akar.status, 404);
+    assert.ok(!(await akar.text()).includes('id="root"'), 'tidak boleh menyajikan index.html');
+  } finally {
+    s.close();
+  }
+});

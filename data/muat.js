@@ -5,13 +5,34 @@
 //   3. seriHarian()   → 91 hari, dipakai Exponential Smoothing
 // Semua definisi mengikuti PRD bagian 4.
 
-import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'csv-parse/sync';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-export const DIR_DATA = join(__dirname, '..', '..', 'data');
+// CSV yang benar-benar dibaca (relatif terhadap folder data). server/dataset/ berisi salinan kelimanya
+// supaya repo server (fifa-arena-be) bisa jalan tanpa folder data/ di monorepo.
+export const BERKAS_CSV = {
+  ringkasan: 'mysql/v_ringkasan_belanja.csv',
+  kartu: 'mongodb_flat/kartu_pemain.csv',
+  peserta: 'mongodb_flat/match_peserta.csv',
+  gol: 'mongodb_flat/gol.csv',
+  sesi: 'mongodb_flat/sesi.csv',
+};
+
+// Folder data dicari dengan urutan:
+//   1. variabel lingkungan DATA_DIR (path relatif dihitung dari folder kerja)
+//   2. monorepo:            server/data/muat.js → ../../data
+//   3. repo server sendirian: data/muat.js       → ../dataset   (server/dataset, salinan 5 CSV)
+// Kandidat 2 dan 3 dipakai bila berisi CSV peserta. Kalau tidak ada yang cocok, kandidat 2 dipakai
+// supaya pesan galatnya tetap menunjuk path lama.
+export function tentukanDirData({ env = process.env, dirKode = __dirname } = {}) {
+  if (env.DATA_DIR) return resolve(env.DATA_DIR);
+  const kandidat = [join(dirKode, '..', '..', 'data'), join(dirKode, '..', 'dataset')];
+  return kandidat.find((d) => existsSync(join(d, BERKAS_CSV.peserta))) ?? kandidat[0];
+}
+export const DIR_DATA = tentukanDirData();
 
 // Batas pembagian data latih/uji (berbasis waktu, tanpa angka acak).
 export const BATAS_LATIH = '2026-11-01';
@@ -25,7 +46,11 @@ export const FITUR_SEBELUM_MATCH = ['keunggulan_rating', 'mode'];
 export const KELAS = ['MENANG', 'TIDAK'];
 
 function bacaCsv(relatif) {
-  const teks = readFileSync(join(DIR_DATA, relatif), 'utf8');
+  const path = join(DIR_DATA, relatif);
+  if (!existsSync(path)) {
+    throw new Error(`Berkas data tidak ditemukan: ${path}. Set DATA_DIR ke folder yang berisi mysql/ dan mongodb_flat/.`);
+  }
+  const teks = readFileSync(path, 'utf8');
   return parse(teks, { columns: true, skip_empty_lines: true, trim: true });
 }
 
@@ -46,13 +71,7 @@ function kelompokkan(baris, kunci) {
 let cache = null;
 function dataMentah() {
   if (cache) return cache;
-  cache = {
-    ringkasan: bacaCsv('mysql/v_ringkasan_belanja.csv'),
-    kartu: bacaCsv('mongodb_flat/kartu_pemain.csv'),
-    peserta: bacaCsv('mongodb_flat/match_peserta.csv'),
-    gol: bacaCsv('mongodb_flat/gol.csv'),
-    sesi: bacaCsv('mongodb_flat/sesi.csv'),
-  };
+  cache = Object.fromEntries(Object.entries(BERKAS_CSV).map(([nama, relatif]) => [nama, bacaCsv(relatif)]));
   return cache;
 }
 
